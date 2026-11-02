@@ -130,7 +130,21 @@ the hero because the repo records Voyager as a NASA model and records no source 
 for Apollo–Soyuz, only that it came from Maya as a GLB. NASA's terms were not re-read and
 the repo holds no download URL for the model.
 
-**Moderators asked 31 October** about `player.js` in #extensions-moderators. Not answered yet.
+**Moderators asked 31 October** about `player.js` in #extensions-moderators. Nika Kutsniashvili
+answered in the thread on 2 November: "I think we can approve that, sounds easy enough to review
+that file". That is one moderator's read before seeing the upload, and it does not say whether the
+file's MIT licence needs changing, so mention the thread in the upload note.
+
+**The upload page requires multi-factor authentication.** On 2 November `/submit/` showed no file
+field for this account, only a Configure MFA link that logs out first and goes to the setup page at
+Blender ID. The account owner set that up the same day.
+
+**Submitted 2 November, status Awaiting Review:** `dist/vecbake-0.3.0.zip` at
+https://extensions.blender.org/approval-queue/vecbake/, with the description, release notes, support
+link (the repo's issues page), icon and featured image. A preview is required, so `featured.png` is
+used there too, because no screenshot of the panel exists yet. The note about `player.js` and
+`_worker.py` is posted as a comment on the review. Whether NASA's terms and the model's source page
+allow the Voyager image was left for the owner to check; the outcome isn't recorded here.
 
 **Agent support, built the same day.** `window_manager.vecbake` gives `describe`, `start`,
 `status` and `cancel`; [agents.md](agents.md) is the guide. A request starts from the panel's
