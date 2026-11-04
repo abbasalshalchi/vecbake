@@ -10,55 +10,40 @@ share up front is deliberate: the cost of a frame varies four-fold across an
 orbit, so a fixed split leaves cores idle while one worker finishes the
 expensive half of the clip alone.
 
-This runs under plain Python, with no Blender in the process at all -- which
-is possible because `order.py` imports nothing but `heapq` and `numpy`. Keep
-it that way: a `bpy` import anywhere in that module's chain would strand every
-worker here at startup, and the pool would silently degrade to doing the whole
-pass in the parent.
+This runs in Blender's bundled Python, started with Blender's own Python
+arguments, with no Blender in the process at all -- which is possible because
+`order.py` and `coverage.py` import nothing but the standard library and
+`numpy`. Keep it that way: an import of `bpy`, or of another add-on module,
+in either of them would strand every worker here at startup, and the pool
+would silently degrade to doing the whole pass in the parent.
 """
 
+import functools
+import glob
+import importlib.util
 import os
-
-# Before numpy is imported, and so before its backends read them. Each worker
-# already owns a core; letting a BLAS pool open eleven more per process turns
-# a full machine into a thrashing one. The arrays here are a few dozen points,
-# so there is nothing to gain from threading them anyway.
-for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
-             "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
-    os.environ.setdefault(_var, "1")
-
-import glob            # noqa: E402
-import importlib       # noqa: E402
-import pickle          # noqa: E402
-import sys             # noqa: E402
-import time            # noqa: E402
-import traceback       # noqa: E402
-import types           # noqa: E402
+import pickle
+import sys
+import time
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-PACKAGE = "vecbake_worker_pkg"
-
-
+@functools.cache
 def load(name):
-    """Import one add-on module without importing the add-on.
+    """Load one add-on module from its file, without importing the add-on.
 
-    It cannot be imported by its real name -- the extension is installed as
-    `bl_ext.user_default.vecbake`, and that package's `__init__` pulls in bpy,
-    which does not exist here. But the modules cannot be loaded loose either:
-    `occlude` does `from .ir import FILL`, and a relative import needs a parent
-    package to be relative *to*.
-
-    So stand one up: an empty module whose `__path__` is this folder. Its
-    submodules then import each other exactly as they do inside Blender, and
-    nothing has to be rewritten to run out here.
+    It cannot be imported by name: the extension's package `__init__` pulls in
+    bpy, which does not exist here. So the file is executed as a module of its
+    own and kept here, never registered in `sys.modules` -- the two modules
+    run in a worker import no siblings, so nothing else needs to find them.
     """
-    if PACKAGE not in sys.modules:
-        pkg = types.ModuleType(PACKAGE)
-        pkg.__path__ = [HERE]
-        sys.modules[PACKAGE] = pkg
-    return importlib.import_module(f"{PACKAGE}.{name}")
+    spec = importlib.util.spec_from_file_location(
+        name, os.path.join(HERE, f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def claim(folder, start=0):
@@ -92,8 +77,8 @@ def run_order(job):
 
 
 def run_occlude(job):
-    occlude = load("occlude")
-    seen, hidden = occlude.frame_coverage(job["live"], job["grid"])
+    coverage = load("coverage")
+    seen, hidden = coverage.frame_coverage(job["live"], job["grid"])
     return {"seen": seen, "hidden": hidden}
 
 

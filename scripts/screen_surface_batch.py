@@ -263,7 +263,7 @@ def blender_run(args):
             event(args.out, "resolve", **row)
         return result
 
-    def imap_spy(frame_items, frame_ortho, workers=0, report=None):
+    def imap_spy(frame_items, frame_ortho, python=None, workers=0, report=None):
         counts["imap_hook"] += 1
         if workers != 1:
             raise RuntimeError("Capture and audit must resolve in-process")

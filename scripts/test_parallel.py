@@ -55,6 +55,10 @@ def _load(name):
 
 order = _load("order")
 parallel = _load("parallel")
+
+# What bake.py hands the pool: this interpreter, isolated, as Blender starts
+# it with `bpy.app.python_args`. Run this file with Blender's bundled Python.
+PYTHON = [sys.executable, "-I"]
 fails = []
 
 
@@ -127,7 +131,7 @@ got = {}
 pool_stats = []
 arrival = []
 for fi, ranks, stats in parallel.imap_resolve(
-        copy.deepcopy(frame_items), frame_ortho, workers=4,
+        copy.deepcopy(frame_items), frame_ortho, python=PYTHON, workers=4,
         report=lambda msg: print(f"  pool: {msg}")):
     got[fi] = ranks
     pool_stats.append(stats)
@@ -167,7 +171,8 @@ check("every result carries the frame it belongs to",
 # --- auto must reach the same answer, however it decides to get there ------
 notes = []
 auto = {fi: r for fi, r, _ in parallel.imap_resolve(
-    copy.deepcopy(frame_items), frame_ortho, workers=0, report=notes.append)}
+    copy.deepcopy(frame_items), frame_ortho, python=PYTHON, workers=0,
+    report=notes.append)}
 check("auto agrees with resolving in-process", auto == serial,
       "; ".join(notes) or f"{parallel.worker_count(len(frames) - 1)} workers")
 
@@ -175,20 +180,21 @@ check("auto agrees with resolving in-process", auto == serial,
 # startup and no work, and the frame the parent keeps back is the whole job.
 alone_frames = [frame_items[0]]
 solo = list(parallel.imap_resolve(copy.deepcopy(alone_frames), [frame_ortho[0]],
-                                  workers=0, report=notes.append))
+                                  python=PYTHON, workers=0, report=notes.append))
 check("a one-frame clip never starts a pool",
       any("in-process" in n for n in notes[-1:]), notes[-1] if notes else "(silent)")
 check("...and still resolves that frame", len(solo) == 1 and solo[0][1] == serial[0])
 
 # --- one worker means no pool at all, and must still agree -----------------
 alone = {fi: r for fi, r, _ in parallel.imap_resolve(
-    copy.deepcopy(frame_items), frame_ortho, workers=1)}
+    copy.deepcopy(frame_items), frame_ortho, python=PYTHON, workers=1)}
 check("a single worker resolves in-process and matches", alone == serial)
 
 # --- empty frames are the caller's to count, not the pool's ----------------
 holes = copy.deepcopy(frame_items)
 holes[0] = []
-seen = [fi for fi, _, _ in parallel.imap_resolve(holes, frame_ortho, workers=2)]
+seen = [fi for fi, _, _ in parallel.imap_resolve(holes, frame_ortho,
+                                                    python=PYTHON, workers=2)]
 check("an empty frame is never dispatched and never returned", 0 not in seen,
       f"{len(seen)} results for {len(holes)} frames")
 
@@ -246,7 +252,7 @@ ref_report = occlude.apply(els_a, slots_a, items_a, _Settings(), 9, CANVAS, CANV
 els_b, slots_b, items_b = cull_scene()
 cull_notes = []
 pool_report = parallel.cull_hidden(els_b, slots_b, items_b, _Settings(), 9,
-                                   CANVAS, CANVAS, workers=3,
+                                   CANVAS, CANVAS, python=PYTHON, workers=3,
                                    report=cull_notes.append)
 
 check("culling through the pool reports the same counts",
@@ -267,10 +273,12 @@ check("culling actually used workers", any("worker" in n for n in cull_notes),
 # --- the pieces the pool is built on --------------------------------------
 check("the worker script ships beside the module",
       os.path.exists(os.path.join(ADDON, "_worker.py")))
-check("a bundled interpreter is found", parallel.worker_python() is not None,
-      str(parallel.worker_python()))
-check("worker_python is a python, never blender",
-      "blender" not in os.path.basename(parallel.worker_python() or "").lower())
+nopy = []
+unpooled = {fi: r for fi, r, _ in parallel.imap_resolve(
+    copy.deepcopy(frame_items), frame_ortho, python=None, workers=4,
+    report=nopy.append)}
+check("no interpreter given resolves in-process and matches",
+      unpooled == serial and any("in-process" in n for n in nopy), "; ".join(nopy))
 check("auto leaves a core for the parent",
       parallel.worker_count(100) == max(1, (os.cpu_count() or 2) - 1),
       f"{parallel.worker_count(100)} of {os.cpu_count()}")
@@ -279,8 +287,18 @@ check("an explicit count is honoured", parallel.worker_count(100, 4) == 4)
 
 # order.py has to stay importable without Blender, or every worker dies at
 # startup and the pool quietly degrades to serial.
-src = open(os.path.join(ADDON, "order.py"), encoding="utf-8").read()
-check("order.py still imports no bpy", "import bpy" not in src)
+# The same goes for coverage.py, and both are loaded from their files with no
+# package around them, so a relative import would fail just as surely.
+for name in ("order", "coverage"):
+    src = open(os.path.join(ADDON, f"{name}.py"), encoding="utf-8").read()
+    check(f"{name}.py imports no bpy and no sibling module",
+          "import bpy" not in src and "from ." not in src)
+
+# The worker must leave its interpreter as it found it: no entries planted in
+# sys.modules, and nothing written to the environment.
+worker_src = open(os.path.join(ADDON, "_worker.py"), encoding="utf-8").read()
+check("the worker plants nothing in sys.modules", "sys.modules[" not in worker_src)
+check("the worker writes no environment variables", "os.environ" not in worker_src)
 
 print()
 print(f"{len(fails)} failure(s)" + (": " + ", ".join(fails) if fails else ""))

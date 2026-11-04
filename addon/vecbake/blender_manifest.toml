@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "vecbake"
-version = "0.3.0"
+version = "0.4.0"
 name = "VecBake"
 tagline = "Bake 3D scenes to interpolated 2D vector animations"
 maintainer = "Abbas Alshalchi <abbasalshalchi@gmail.com>"
@@ -10,7 +10,7 @@ license = ["SPDX:GPL-3.0-or-later"]
 blender_version_min = "5.1.0"
 website = "https://lerpafiles.com"
 
-tags = ["Import-Export", "Animation", "Render"]
+tags = ["Import-Export", "Render"]
 
 [permissions]
 files = "Write baked SVG, Lottie and JSON files to the folder you choose"

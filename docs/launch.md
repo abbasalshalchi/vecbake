@@ -190,3 +190,40 @@ files differ between operating systems. The agent reports sizes from the disk.
 for an optional feature (terms 5.2), and neither is depending on another extension.
 A socket in the add-on needs the `network` permission and a `bpy.app.online_access` check.
 A long bake over MCP also blocks the GUI (`docs/gotchas.md`).
+
+---
+
+## 5. The first review (4 November)
+
+The reviewer asked for five changes to 0.3.0. All five are in 0.4.0.
+
+| Asked | Done |
+|---|---|
+| No `sys.modules` changes, even in a child, and no add-on loaded as a package there | The worker loads `order.py` and the new `coverage.py` straight from their files and registers nothing. `coverage.py` is the occlusion pass's per-frame walk, moved out of `occlude.py` because that module imports `.ir`, and a relative import needs the package |
+| Use Blender's Python, not another executable (`worker_python`); pass `bpy.app.python_args` | `worker_python()` is gone. `bake.py` hands the pool `[sys.executable, *bpy.app.python_args]`, which on 5.2.3 is the bundled `python.exe` with `-I` |
+| Nothing changed at OS level in the worker | The five `*_NUM_THREADS` variables it set are gone, not moved |
+| No load handler or timers for agents, ideally no file | `agent.py`, its panel row, its tests and `window_manager.vecbake` are removed. [agents.md](agents.md) now says to call the operator for small scenes and to run a background Blender for anything bigger |
+| Drop the `Animation` tag | Tags are Import-Export and Render |
+
+**The thread limits were measured before they went.** Apollo–Soyuz (16,178 elements) baked four
+times, alternating, from a build installed in an isolated profile, all with 11 workers:
+without limits 262.8 s and 255.7 s, with them 256.5 s and 261.9 s. Every run wrote the same
+SVG, SHA-256 `E9AE897A...06AD`, the hash of every Apollo bake since 31 October. The comment that
+justified the limits ("turns a full machine into a thrashing one") was never measured.
+
+The slicing that went into `chain.py` and `bake.py` for agents stays: the panel's modal bake
+yields through the same generators, and it uses Blender's window-manager event timer, which the
+review did not raise.
+
+The child processes stay. The reviewer called them "not ideal" but set out how to start them,
+and on a dense scene the ordering pass is over 90% of the bake (`parallel.py`).
+
+**The zip to upload is `dist/vecbake-0.4.0.zip`**: 229,008 B, 26 entries (`agent.py` out,
+`coverage.py` in), no caches, identical to the source, SHA-256
+`1fd498a5f61d2eef8f38c5c1263720e2aa5544d83091a5bdfa89bd0dca227b09`. `extension validate` passes on
+the folder and the zip. Installed from it into an isolated profile, the suite passes 29 of 29 on
+Blender 5.2.3; `test_agent.py` left with the file. A search of the zip's `.py` files finds no
+`sys.modules[`, `os.environ`, `sys.path`, `bpy.app.timers` or `bpy.app.handlers`. The background
+bake in [agents.md](agents.md) was run as written on a saved cube scene under `--factory-startup`
+and wrote its two files. The listing's description still mentions `window_manager.vecbake` and
+needs editing with the upload. Blender 5.1, macOS, Linux and ruff remain unrun.

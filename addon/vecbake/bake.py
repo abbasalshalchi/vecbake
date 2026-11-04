@@ -19,6 +19,7 @@ producing garbage correspondence.
 from __future__ import annotations
 
 import math
+import sys
 
 import numpy as np
 
@@ -61,6 +62,15 @@ class BakeError(Exception):
 # 3,072 of a flashbang scene's 5,221 faces were bevelled curves, and the ray
 # cast saw straight through where they should have been.
 DRAWABLE = {"MESH", "CURVE", "FONT", "SURFACE"}
+
+
+def _worker_python():
+    """The command that starts a pool worker: Blender's own Python, isolated.
+
+    `bpy.app.python_args` keeps the child from reading a PYTHONPATH or
+    PYTHONHOME meant for some other Python on the machine.
+    """
+    return [sys.executable, *bpy.app.python_args]
 
 
 def drawable(obj) -> bool:
@@ -1653,7 +1663,8 @@ def bake_iter(context, settings: BakeSettings):
         cull_notes: list = []
         occlusion_report = parallel.cull_hidden(
             elements, slots, frame_items, settings, len(frames), width, height,
-            workers=settings.order_workers, report=cull_notes.append)
+            python=_worker_python(), workers=settings.order_workers,
+            report=cull_notes.append)
 
     order_report = {"held": 0, "unranked": 0}
     if settings.accurate_order:
@@ -1674,8 +1685,8 @@ def bake_iter(context, settings: BakeSettings):
         # indistinguishable from "the scene got harder".
         notes: list = list(cull_notes) if settings.occlusion_cull and settings.fills else []
         for fi, resolved, stats in parallel.imap_resolve(
-                frame_items, frame_ortho, workers=settings.order_workers,
-                report=notes.append):
+                frame_items, frame_ortho, python=_worker_python(),
+                workers=settings.order_workers, report=notes.append):
             for item, value in zip(frame_items[fi], resolved):
                 slots[item["key"]]["depth"][fi] = value
                 ranked[item["key"]][fi] = True

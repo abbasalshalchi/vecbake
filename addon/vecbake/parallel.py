@@ -34,8 +34,13 @@ the same frame yields identical ranks anywhere. `scripts/test_parallel.py`
 asserts it against real frames.
 
 Every failure here is recoverable, and recovers by doing the work in-process.
-A missing interpreter, a worker that dies, a frame that raises -- all of them
-end in the same place as if the pool had never been asked for.
+No interpreter, a worker that dies, a frame that raises -- all of them end in
+the same place as if the pool had never been asked for.
+
+**Which Python.** The caller hands in the command: in Blender that is
+`[sys.executable, *bpy.app.python_args]`, Blender's bundled interpreter with the
+arguments that keep it isolated from whatever Python environment the user's
+machine has. This module stays free of bpy so it can be tested outside Blender.
 """
 
 from __future__ import annotations
@@ -45,7 +50,6 @@ import os
 import pickle
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -62,31 +66,6 @@ RESULT = "res_%04d.pkl"
 # Windows opens a console for every child unless told not to. Eleven of them
 # flashing up in front of an artist mid-bake is not acceptable.
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-
-
-def worker_python() -> str | None:
-    """Blender's bundled interpreter, or None if it cannot be found.
-
-    Not `sys.executable`: that is the bundled Python in Blender 5.x but
-    blender.exe in earlier versions, and launching *that* starts a second
-    Blender rather than a worker. Deriving it from `sys.prefix` is what makes
-    the difference explicit rather than version-dependent.
-    """
-    binary = os.path.join(sys.prefix, "bin")
-    names = ["python.exe", "python3.exe"] if os.name == "nt" else ["python3", "python"]
-    for name in names:
-        cand = os.path.join(binary, name)
-        if os.path.exists(cand):
-            return cand
-    for cand in sorted(glob.glob(os.path.join(binary, "python3.*"))):
-        if os.path.isfile(cand) and not cand.endswith((".dll", ".lib", ".a")):
-            return cand
-    # A last resort worth taking: if sys.executable is a Python rather than a
-    # Blender, it will do. Checked by name, since that is all there is to go on.
-    exe = sys.executable or ""
-    if os.path.basename(exe).lower().startswith("python"):
-        return exe
-    return None
 
 
 def worker_count(jobs: int, requested: int = 0) -> int:
@@ -106,7 +85,7 @@ def _spawn(python, script, folder, count):
     for wid in range(count):
         log = open(os.path.join(folder, f"worker_{wid}.log"), "wb")
         procs.append((subprocess.Popen(
-            [python, script, folder, str(wid)],
+            [*python, script, folder, str(wid)],
             stdout=log, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
             creationflags=_NO_WINDOW,
@@ -127,8 +106,11 @@ def _read_logs(folder, limit=2000):
     return "\n".join(out)
 
 
-def _drive(keys, build_job, do_here, workers=0, report=None, tag="work"):
+def _drive(keys, build_job, do_here, python, workers=0, report=None, tag="work"):
     """Run one job per key across a pool, yielding `(key, payload)` as they land.
+
+    `python` is the command that starts a worker's interpreter, or None to do
+    everything in this process.
 
     `build_job(key)` returns a picklable dict for a worker; `do_here(key)`
     computes the same answer in this process. Both must agree exactly -- one is
@@ -145,13 +127,12 @@ def _drive(keys, build_job, do_here, workers=0, report=None, tag="work"):
         return
     head, rest = keys[0], keys[1:]
 
-    python = worker_python()
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_worker.py")
     count = worker_count(len(rest), workers)
 
     # Nothing to run in, nothing to run on, or nothing left to hand out.
-    if python is None or count < 2 or not os.path.exists(script):
-        why = ("no bundled interpreter" if python is None else
+    if not python or count < 2 or not os.path.exists(script):
+        why = ("no interpreter given" if not python else
                "worker script missing" if not os.path.exists(script) else
                "single worker")
         if report:
@@ -257,7 +238,7 @@ def _drive(keys, build_job, do_here, workers=0, report=None, tag="work"):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def imap_resolve(frame_items, frame_ortho, workers=0, report=None):
+def imap_resolve(frame_items, frame_ortho, python=None, workers=0, report=None):
     """Yield `(fi, ranks, stats)` per frame, in whatever order they finish.
 
     The caller writes each frame's ranks into that frame's own slot, so
@@ -273,12 +254,12 @@ def imap_resolve(frame_items, frame_ortho, workers=0, report=None):
         ranks = order.resolve(frame_items[fi], frame_ortho[fi])
         return {"ranks": ranks, "stats": dict(order.LAST_STATS)}
 
-    for fi, payload in _drive(todo, build, here, workers, report, "ordering"):
+    for fi, payload in _drive(todo, build, here, python, workers, report, "ordering"):
         yield fi, payload["ranks"], payload["stats"]
 
 
 def cull_hidden(elements, slots, frame_items, settings, nframes, width, height,
-                workers=0, report=None):
+                python=None, workers=0, report=None):
     """`occlude.apply`, with the per-frame coverage walk spread across processes.
 
     Second in cost after ordering -- 146s of the Voyager probe's 4012s, which
@@ -309,7 +290,7 @@ def cull_hidden(elements, slots, frame_items, settings, nframes, width, height,
 
     seen: set = set()
     hidden = 0
-    for _fi, payload in _drive(todo, build, here, workers, report, "culling"):
+    for _fi, payload in _drive(todo, build, here, python, workers, report, "culling"):
         seen.update(payload["seen"])
         hidden += payload["hidden"]
     return occlude.finish(items, seen, hidden, slots, frame_items, grid)

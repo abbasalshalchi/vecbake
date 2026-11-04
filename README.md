@@ -66,8 +66,8 @@ the 3D viewport N-panel under a **VecBake** tab. Blender 5.1+.
 
 ## Use
 
-An AI agent or a script talking to a running Blender has its own way in:
-[docs/agents.md](docs/agents.md).
+An AI agent driving Blender should read [docs/agents.md](docs/agents.md) first:
+it says which way to bake so the bake does not freeze the person's window.
 
 Set a camera animation, pick your objects, press **Bake & Export**. Meshes,
 curves, text and surfaces all bake, each from the geometry Blender evaluates for
@@ -86,8 +86,9 @@ way. Calling `bpy.ops.vecbake.export()` from a script still runs blocking.
 From script:
 
 ```python
-import vecbake
-from vecbake.settings import BakeSettings
+import bpy
+from bl_ext.user_default import vecbake   # bl_ext.blender_org if installed from extensions.blender.org
+from bl_ext.user_default.vecbake.settings import BakeSettings
 
 s = BakeSettings()
 s.edge_mode = "SHARP"      # HIDDEN | SHARP | BOUNDARY | WIRE

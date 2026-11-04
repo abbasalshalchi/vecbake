@@ -67,9 +67,9 @@ bake report says when neither worked. `320f320`.
 
 ### A bake through the MCP blocks the GUI
 `bake_and_write` or `bpy.ops.vecbake.export()` over the Blender MCP connection freezes the
-user's session, and the bridge gives up on an answer after 300 s. Use
-`window_manager.vecbake.start`, which returns at once ([agents.md](agents.md)), or run
-headless in a separate Blender process.
+user's session, and the bridge gives up on an answer after 300 s. Run anything bigger than a
+small scene headless in a separate Blender process ([agents.md](agents.md)). The non-blocking
+`window_manager.vecbake` of 0.3.0 is gone: the store's review did not allow its timer.
 
 ### Kill Blender by PID, never by name
 `taskkill /IM blender.exe` kills every Blender, including the user's own session.

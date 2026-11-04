@@ -1,112 +1,81 @@
 # VecBake for AI agents
 
 VecBake turns a camera move in a Blender scene into a 2D vector animation. An agent that can
-run Python in Blender can drive it through four calls. Nothing else needs installing: no extra
-add-on, no server of VecBake's own, no network.
+run Python in Blender, such as one using the Blender MCP connector, can bake with it. Nothing
+else needs installing: VecBake starts no server of its own and uses no network.
 
-Everything lives on the window manager, wherever the add-on was installed from:
+There are two ways in. Pick by how long the bake will take.
+
+## In the running Blender: small scenes
 
 ```python
 import bpy
-vb = bpy.context.window_manager.vecbake
+bpy.ops.vecbake.export()
 ```
 
-If that attribute is missing, the add-on is not enabled.
+This bakes with the settings in the scene's VecBake panel and writes the formats switched on
+there. **Blender cannot answer anything until it finishes**, the person at the machine
+included, and the Blender MCP connector gives up on an answer after 300 s. So use this for
+scenes that bake in seconds: a product, a logo, a few hundred faces. `bpy.ops.vecbake.analyze()`
+runs the same bake without writing anything, and takes just as long.
 
-## The usual run
+The panel's settings live on `bpy.context.scene.vecbake`. Setting them changes what the person
+at the machine sees in the panel, so say so, or put them back afterwards.
+
+## In a separate Blender: anything bigger
+
+Save the .blend, then run a second Blender in the background. It does not touch the person's
+window and has no time limit.
+
+```
+blender -b --factory-startup scene.blend --python bake.py -- C:/work/out hero
+```
 
 ```python
-# 1. See what is here: the scene, its cameras, the formats, every setting and its value.
-result = vb.describe()
+# bake.py
+import importlib, sys
+import addon_utils, bpy
 
-# 2. Optional: measure without writing. No formats means no files and no folder.
-vb.start({"formats": []})
+out, basename = sys.argv[sys.argv.index("--") + 1:][:2]
 
-# 3. Bake. Returns at once with state "running"; the bake goes on while Blender stays usable.
-result = vb.start({
-    "directory": "C:/work/out",      # "//out" works too, once the .blend is saved
-    "basename": "hero",
-    "formats": ["lerpa", "preview"],
-})
+# Extensions live under bl_ext.<repository>, which depends on where VecBake was installed
+# from: blender_org from extensions.blender.org, user_default from a zip.
+name = next(m.__name__ for m in addon_utils.modules() if m.__name__.endswith(".vecbake"))
+addon_utils.enable(name, default_set=False, persistent=False)
+vecbake = importlib.import_module(name)
 
-# 4. Ask until the state changes, in separate calls.
-result = vb.status()
+ctx = bpy.context
+settings = ctx.scene.vecbake.to_bake_settings(ctx)   # the panel's settings, as saved
+vecbake.bake_and_write(ctx, out, basename, settings=settings,
+                       formats=("lerpa", "preview"))
 ```
 
-Then look at the result: open the `preview` file in a browser, or render it. `status()` says what
-was drawn. Whether it looks right is a thing only eyes on the output can tell.
+`--factory-startup` keeps other add-ons out of the process; one of them crashing a background
+Blender is not rare (see [gotchas.md](gotchas.md#headless-runs-want---factory-startup)). Change
+`settings` before the bake to try something else; it is a plain `BakeSettings`
+(`addon/vecbake/settings.py`), and changing it leaves the saved file alone.
 
-To wait inside one call on the Blender Lab MCP server, define `check_is_finished`. The server polls
-it and answers when it stops returning `None`:
-
-```python
-vb.start({"directory": "C:/work/out", "basename": "hero", "formats": ["lerpa"]})
-
-def check_is_finished():
-    s = vb.status()
-    return None if s["state"] == "running" else s
-```
-
-## Calls
-
-| Call | Returns |
-|---|---|
-| `describe()` | Version, the .blend, the scene, formats, every setting with its current value and choices, the job |
-| `start(request=None, wait=False)` | The job's status. `wait=True` runs to the end first |
-| `status()` | The job's status |
-| `cancel()` | The job's status, with the frame put back |
-
-All return plain dicts. None of them raise on a bad request: a refusal is `state: "failed"` with
-the reason in `error`.
-
-## The request
-
-Every key is optional. Anything left out comes from the scene's VecBake panel, so a request with
-nothing in it bakes what pressing **Bake & Export** would bake, byte for byte
-(`scripts/test_agent.py` holds it to that). A request never changes the panel.
-
-| Key | Meaning |
-|---|---|
-| `directory` | Where files go. `//` is relative to the .blend, and fails if it is unsaved |
-| `basename` | Files are named `<basename>.<camera>.<format extension>` |
-| `formats` | A list from the table below. Empty means measure only |
-| `settings` | Any setting `describe()` lists, by name |
-| `pretty` | Indent the JSON |
-
-Unknown keys, settings and formats are refused rather than ignored. In `settings`, `objects` and
-`camera` take names. Colours are three scene-linear numbers, and angles are degrees.
+## Formats
 
 | Format | Writes |
 |---|---|
-| `lerpa` | `<name>.svg`, one self-contained animated file for the Lerpa player |
-| `json` | `<name>.json`, the same animation without the SVG wrapper |
-| `lottie` | `<name>.lottie.json` |
-| `svg` | `<name>.start.svg` and `<name>.end.svg`, the first and last frames |
-| `still` | `<name>.still.svg`, the current frame with no animation |
-| `preview` | `<name>.preview.html`, a page to check the bake in |
+| `lerpa` | `.svg`, one self-contained animated file for the Lerpa player |
+| `json` | `.json`, the same animation without the SVG wrapper |
+| `lottie` | `.lottie.json` |
+| `svg` | `.start.svg` and `.end.svg`, the first and last frames |
+| `still` | `.still.svg`, the current frame with no animation |
+| `preview` | `.preview.html`, a page to check the bake in |
 
-## The status
+Each file is named `<basename>.<camera>.<extension>`, so the guide's example writes
+`hero.Camera.svg` and `hero.Camera.preview.html` for a scene whose camera is called Camera.
 
-| Key | Meaning |
-|---|---|
-| `state` | `idle`, `running`, `done`, `failed` or `cancelled` |
-| `phase`, `done`, `total` | Where the bake has got to |
-| `elapsed_s` | Time since `start` |
-| `longest_block_s`, `longest_block_phase` | The longest Blender could not answer, and in which phase |
-| `error` | What stopped it, or `null` |
-| `files` | Each file's `path` and `bytes` as they are on disk |
-| `stats` | Elements, strokes, fills, keyframes, peak drawn per frame |
-| `clips` | Per camera: duration, size, `motion`, stats, and any object that `could_not_merge` |
-| `cameras` | The cameras baked |
+## Then look
 
-## What to know
+Open the `preview` file in a browser, or render it. The bake says how many elements it drew;
+whether they look right is a thing only eyes on the output can tell.
 
-- **One bake at a time.** A second `start` is refused and the first carries on.
-- **The frame moves during a bake** and comes back at the end, on cancel, and on failure. Someone
-  at the machine sees the panel's progress and a **Cancel Bake** button.
-- **Opening another file cancels the bake**, because the scene it was baking has gone.
-- **A camera that does not move** still bakes. Check `motion`.
-- **A background Blender** (`blender -b`) has no event loop, so `start` there always runs to the end
-  before it returns.
-- **The bake runs in slices on Blender's main thread**, so other calls wait for the current slice.
-  Usually that is under two seconds. On a 16,000-element scene, the longest was 15 s.
+## Why there is no non-blocking call
+
+Version 0.3.0 had one, on `window_manager.vecbake`, which ran the bake in slices on a timer so
+Blender could answer between them. The extensions.blender.org review on 4 November 2026 did not
+allow the timer or the load handler it needed, and preferred the file gone, so 0.4.0 removed it.
