@@ -227,3 +227,8 @@ Blender 5.2.3; `test_agent.py` left with the file. A search of the zip's `.py` f
 bake in [agents.md](agents.md) was run as written on a saved cube scene under `--factory-startup`
 and wrote its two files. The listing's description still mentions `window_manager.vecbake` and
 needs editing with the upload. Blender 5.1, macOS, Linux and ruff remain unrun.
+
+**Resubmitted 4 November.** 0.4.0 is uploaded as a new version, with release notes. The listing's
+description no longer mentions `window_manager.vecbake`, and the reply listing the five changes is
+posted on the review, with its status set back to Awaiting Review. The site allows no further
+upload for two hours after a version is published.
